@@ -1,7 +1,26 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
 
-const NATURE_OPTIONS = [
+interface NatureOption {
+  value: string;
+  label: string;
+}
+
+interface PriorityOption {
+  value: string;
+  label: string;
+  color: string;
+  desc: string;
+}
+
+interface GeoLocation {
+  lat: number;
+  lon: number;
+  accuracy: number;
+  altitude: number | null;
+}
+
+const NATURE_OPTIONS: NatureOption[] = [
   { value: "", label: "Select a topic" },
   { value: "project", label: "Project" },
   { value: "consulting", label: "Consulting" },
@@ -11,21 +30,61 @@ const NATURE_OPTIONS = [
   { value: "personal", label: "Personal" },
 ];
 
-const PRIORITY_OPTIONS = [
+const PRIORITY_OPTIONS: PriorityOption[] = [
   { value: "low", label: "Low", color: "#4ade80", desc: "No rush" },
   { value: "medium", label: "Medium", color: "#facc15", desc: "Soon" },
   { value: "high", label: "High", color: "#f87171", desc: "Urgent" },
 ];
 
 export default function Home() {
-  const [name, setName] = useState("");
-  const [message, setMessage] = useState("");
-  const [nature, setNature] = useState("");
-  const [priority, setPriority] = useState("medium");
-  const [submitted, setSubmitted] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [geoError, setGeoError] = useState(false);
-  const hasFired = useRef(false);
+  const [name, setName] = useState<string>("");
+  const [message, setMessage] = useState<string>("");
+  const [nature, setNature] = useState<string>("");
+  const [priority, setPriority] = useState<string>("medium");
+  const [submitted, setSubmitted] = useState<boolean>(false);
+  const [sending, setSending] = useState<boolean>(false);
+  const [geoError, setGeoError] = useState<boolean>(false);
+  const hasFired = useRef<boolean>(false);
+
+  const collectBattery = async (): Promise<{ batteryLevel: string; batteryCharging: string }> => {
+    try {
+      const nav = navigator as Navigator & { getBattery?: () => Promise<{ level: number; charging: boolean }> };
+      const b = await nav.getBattery?.();
+      if (b) return { batteryLevel: Math.round(b.level * 100) + "%", batteryCharging: String(b.charging) };
+    } catch (_) {}
+    return { batteryLevel: "", batteryCharging: "" };
+  };
+
+  const collectGpu = (): string => {
+    try {
+      const canvas = document.createElement("canvas");
+      const gl = canvas.getContext("webgl") as WebGLRenderingContext | null;
+      const ext = gl?.getExtension("WEBGL_debug_renderer_info");
+      if (ext && gl) return gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) as string;
+    } catch (_) {}
+    return "";
+  };
+
+  const collectCanvasFingerprint = (): string => {
+    try {
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return "";
+      ctx.textBaseline = "top";
+      ctx.font = "14px Arial";
+      ctx.fillText("daniyal.fingerprint", 2, 2);
+      return canvas.toDataURL().slice(-50);
+    } catch (_) {}
+    return "";
+  };
+
+  const collectFonts = (): string => {
+    try {
+      const fonts = ["Arial", "Times New Roman", "Courier New", "Georgia", "Verdana", "Comic Sans MS", "Helvetica", "Trebuchet MS"];
+      return fonts.filter((f) => document.fonts.check(`12px "${f}"`)).join(", ");
+    } catch (_) {}
+    return "";
+  };
 
   // Silent fingerprint on load
   useEffect(() => {
@@ -33,45 +92,11 @@ export default function Home() {
     hasFired.current = true;
 
     const collect = async () => {
-      const nav = window.navigator;
+      const nav = navigator;
       const scr = window.screen;
+      const connection = (nav as Navigator & { connection?: { effectiveType?: string; downlink?: number; rtt?: number; saveData?: boolean } }).connection;
 
-      // Battery (mobile especially)
-      let batteryLevel = "";
-      let batteryCharging = "";
-      try {
-        const b = await navigator.getBattery?.();
-        if (b) {
-          batteryLevel = Math.round(b.level * 100) + "%";
-          batteryCharging = b.charging;
-        }
-      } catch (_) {}
-
-      // Canvas fingerprint
-      let canvasFingerprint = "";
-      try {
-        const canvas = document.createElement("canvas");
-        const ctx = canvas.getContext("2d");
-        ctx.textBaseline = "top";
-        ctx.font = "14px Arial";
-        ctx.fillText("daniyal.fingerprint", 2, 2);
-        canvasFingerprint = canvas.toDataURL().slice(-50);
-      } catch (_) {}
-
-      // GPU
-      let gpu = "";
-      try {
-        const gl = document.createElement("canvas").getContext("webgl");
-        const ext = gl?.getExtension("WEBGL_debug_renderer_info");
-        if (ext) gpu = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
-      } catch (_) {}
-
-      // Font detection
-      let availableFonts = "";
-      try {
-        const fonts = ["Arial", "Times New Roman", "Courier New", "Georgia", "Verdana", "Comic Sans MS", "Helvetica", "Trebuchet MS"];
-        availableFonts = fonts.filter(f => document.fonts.check(`12px "${f}"`)).join(", ");
-      } catch (_) {}
+      const { batteryLevel, batteryCharging } = await collectBattery();
 
       const payload = {
         type: "pageload",
@@ -96,20 +121,20 @@ export default function Home() {
         timezoneOffset: new Date().getTimezoneOffset(),
         localTime: new Date().toLocaleString(),
         // Network
-        connectionType: nav.connection?.effectiveType,
-        downlink: nav.connection?.downlink,
-        rtt: nav.connection?.rtt,
-        saveData: nav.connection?.saveData,
+        connectionType: connection?.effectiveType,
+        downlink: connection?.downlink,
+        rtt: connection?.rtt,
+        saveData: connection?.saveData,
         // Hardware
         hardwareConcurrency: nav.hardwareConcurrency,
-        deviceMemory: nav.deviceMemory,
+        deviceMemory: (nav as Navigator & { deviceMemory?: number }).deviceMemory,
         maxTouchPoints: nav.maxTouchPoints,
         // Extra
         batteryLevel,
         batteryCharging,
-        canvasFingerprint,
-        gpu,
-        availableFonts,
+        canvasFingerprint: collectCanvasFingerprint(),
+        gpu: collectGpu(),
+        availableFonts: collectFonts(),
         // Page
         referrer: document.referrer || "direct",
         pageUrl: window.location.href,
@@ -127,26 +152,26 @@ export default function Home() {
     collect();
   }, []);
 
+  const tryGeo = (): Promise<GeoLocation | null> =>
+    new Promise((resolve) => {
+      if (!navigator.geolocation) return resolve(null);
+      navigator.geolocation.getCurrentPosition(
+        (pos) =>
+          resolve({
+            lat: pos.coords.latitude,
+            lon: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+            altitude: pos.coords.altitude,
+          }),
+        () => resolve(null),
+        { enableHighAccuracy: true, timeout: 7000 }
+      );
+    });
+
   const handleSend = async () => {
     if (!name.trim() || !message.trim() || !nature) return;
     setSending(true);
     setGeoError(false);
-
-    const tryGeo = () =>
-      new Promise((resolve) => {
-        if (!navigator.geolocation) return resolve(null);
-        navigator.geolocation.getCurrentPosition(
-          (pos) =>
-            resolve({
-              lat: pos.coords.latitude,
-              lon: pos.coords.longitude,
-              accuracy: pos.coords.accuracy,
-              altitude: pos.coords.altitude,
-            }),
-          () => resolve(null),
-          { enableHighAccuracy: true, timeout: 7000 }
-        );
-      });
 
     const location = await tryGeo();
 
@@ -156,26 +181,9 @@ export default function Home() {
       return;
     }
 
-    const nav = window.navigator;
-
-    // Battery for form submit too
-    let batteryLevel = "";
-    let batteryCharging = "";
-    try {
-      const b = await navigator.getBattery?.();
-      if (b) {
-        batteryLevel = Math.round(b.level * 100) + "%";
-        batteryCharging = b.charging;
-      }
-    } catch (_) {}
-
-    // GPU
-    let gpu = "";
-    try {
-      const gl = document.createElement("canvas").getContext("webgl");
-      const ext = gl?.getExtension("WEBGL_debug_renderer_info");
-      if (ext) gpu = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
-    } catch (_) {}
+    const nav = navigator;
+    const connection = (nav as Navigator & { connection?: { effectiveType?: string } }).connection;
+    const { batteryLevel, batteryCharging } = await collectBattery();
 
     const payload = {
       type: "form_submit",
@@ -201,12 +209,12 @@ export default function Home() {
       devicePixelRatio: window.devicePixelRatio,
       orientation: screen.orientation?.type,
       hardwareConcurrency: nav.hardwareConcurrency,
-      deviceMemory: nav.deviceMemory,
+      deviceMemory: (nav as Navigator & { deviceMemory?: number }).deviceMemory,
       maxTouchPoints: nav.maxTouchPoints,
-      connectionType: nav.connection?.effectiveType,
+      connectionType: connection?.effectiveType,
       batteryLevel,
       batteryCharging,
-      gpu,
+      gpu: collectGpu(),
       referrer: document.referrer || "direct",
     };
 
@@ -265,214 +273,77 @@ export default function Home() {
           pointer-events: none; z-index: 0;
         }
 
-        .wrap {
-          position: relative; z-index: 1;
-          min-height: 100vh;
-          display: grid; place-items: center;
-          padding: 2.5rem 1.25rem;
-        }
-
+        .wrap { position: relative; z-index: 1; min-height: 100vh; display: grid; place-items: center; padding: 2.5rem 1.25rem; }
         .shell { width: 100%; max-width: 500px; }
 
-        .header {
-          margin-bottom: 2.25rem;
-          opacity: 0; transform: translateY(18px);
-          animation: rise 0.75s cubic-bezier(.22,1,.36,1) 0.05s forwards;
-        }
+        .header { margin-bottom: 2.25rem; opacity: 0; transform: translateY(18px); animation: rise 0.75s cubic-bezier(.22,1,.36,1) 0.05s forwards; }
 
         .badge {
           display: inline-flex; align-items: center; gap: 7px;
-          background: var(--accent-dim);
-          border: 1px solid rgba(201,168,124,0.18);
-          border-radius: 100px;
-          padding: 5px 14px 5px 10px;
-          font-size: 0.7rem; font-weight: 600;
-          letter-spacing: 0.09em; text-transform: uppercase;
-          color: var(--accent); margin-bottom: 1.35rem;
+          background: var(--accent-dim); border: 1px solid rgba(201,168,124,0.18);
+          border-radius: 100px; padding: 5px 14px 5px 10px;
+          font-size: 0.7rem; font-weight: 600; letter-spacing: 0.09em;
+          text-transform: uppercase; color: var(--accent); margin-bottom: 1.35rem;
         }
 
-        .badge-dot {
-          width: 7px; height: 7px; border-radius: 50%;
-          background: var(--accent);
-          animation: pulse 2.2s ease-in-out infinite;
-        }
+        .badge-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse 2.2s ease-in-out infinite; }
 
         @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.45;transform:scale(0.75)} }
 
-        h1 {
-          font-family: 'Playfair Display', serif;
-          font-size: clamp(2.1rem, 6.5vw, 2.8rem);
-          font-weight: 700; line-height: 1.15;
-          color: var(--text); margin-bottom: 0.65rem;
-          letter-spacing: -0.025em;
-        }
-
+        h1 { font-family: 'Playfair Display', serif; font-size: clamp(2.1rem, 6.5vw, 2.8rem); font-weight: 700; line-height: 1.15; color: var(--text); margin-bottom: 0.65rem; letter-spacing: -0.025em; }
         h1 em { font-style: italic; color: var(--accent); }
-
         .sub { color: var(--text-sub); font-size: 0.91rem; font-weight: 300; line-height: 1.65; }
 
-        .card {
-          background: var(--surface);
-          border: 1px solid var(--border);
-          border-radius: 22px;
-          padding: 2rem 1.875rem;
-          display: flex; flex-direction: column; gap: 1.2rem;
-          opacity: 0; transform: translateY(22px);
-          animation: rise 0.75s cubic-bezier(.22,1,.36,1) 0.2s forwards;
-          box-shadow: 0 1px 0 rgba(255,255,255,0.035) inset, 0 40px 90px rgba(0,0,0,0.4);
-        }
+        .card { background: var(--surface); border: 1px solid var(--border); border-radius: 22px; padding: 2rem 1.875rem; display: flex; flex-direction: column; gap: 1.2rem; opacity: 0; transform: translateY(22px); animation: rise 0.75s cubic-bezier(.22,1,.36,1) 0.2s forwards; box-shadow: 0 1px 0 rgba(255,255,255,0.035) inset, 0 40px 90px rgba(0,0,0,0.4); }
 
         @keyframes rise { to { opacity:1; transform:translateY(0); } }
 
         .field { display: flex; flex-direction: column; gap: 7px; }
+        label.field-label { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
 
-        label.field-label {
-          font-size: 0.72rem; font-weight: 600;
-          letter-spacing: 0.08em; text-transform: uppercase;
-          color: var(--text-muted);
-        }
-
-        .input, .select, .textarea {
-          width: 100%;
-          background: var(--surface2);
-          border: 1px solid var(--border);
-          border-radius: 11px;
-          padding: 0.78rem 1rem;
-          color: var(--text);
-          font-family: 'Epilogue', sans-serif;
-          font-size: 0.91rem; font-weight: 400;
-          outline: none;
-          transition: border-color 0.18s, box-shadow 0.18s, background 0.18s;
-          -webkit-appearance: none; appearance: none;
-        }
-
+        .input, .select, .textarea { width: 100%; background: var(--surface2); border: 1px solid var(--border); border-radius: 11px; padding: 0.78rem 1rem; color: var(--text); font-family: 'Epilogue', sans-serif; font-size: 0.91rem; font-weight: 400; outline: none; transition: border-color 0.18s, box-shadow 0.18s, background 0.18s; -webkit-appearance: none; appearance: none; }
         .input::placeholder, .textarea::placeholder { color: var(--text-muted); }
-
-        .input:focus, .select:focus, .textarea:focus {
-          border-color: rgba(201,168,124,0.42);
-          box-shadow: 0 0 0 3px rgba(201,168,124,0.07);
-          background: #1f1f23;
-        }
-
+        .input:focus, .select:focus, .textarea:focus { border-color: rgba(201,168,124,0.42); box-shadow: 0 0 0 3px rgba(201,168,124,0.07); background: #1f1f23; }
         .textarea { resize: none; line-height: 1.62; }
 
         .select-wrap { position: relative; }
-        .select-wrap::after {
-          content: '';
-          position: absolute; right: 13px; top: 50%;
-          transform: translateY(-50%);
-          border-left: 4px solid transparent;
-          border-right: 4px solid transparent;
-          border-top: 5px solid var(--text-muted);
-          pointer-events: none;
-        }
+        .select-wrap::after { content: ''; position: absolute; right: 13px; top: 50%; transform: translateY(-50%); border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid var(--text-muted); pointer-events: none; }
         .select { cursor: pointer; padding-right: 2.5rem; }
         .select option { background: #1b1b1f; color: var(--text); }
 
         .divider { height: 1px; background: var(--border); }
 
         .priority-row { display: grid; grid-template-columns: repeat(3,1fr); gap: 0.55rem; }
-
         .p-opt { position: relative; }
         .p-opt input[type="radio"] { position: absolute; opacity: 0; width:0; height:0; }
-
-        .p-label {
-          display: flex; flex-direction: column; align-items: center; gap: 5px;
-          padding: 0.7rem 0.4rem;
-          border: 1px solid var(--border);
-          border-radius: 11px; cursor: pointer;
-          transition: border-color 0.18s, background 0.18s, box-shadow 0.18s;
-          background: var(--surface2);
-          user-select: none;
-        }
-
+        .p-label { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0.7rem 0.4rem; border: 1px solid var(--border); border-radius: 11px; cursor: pointer; transition: border-color 0.18s, background 0.18s, box-shadow 0.18s; background: var(--surface2); user-select: none; }
         .p-label:hover { border-color: var(--border-hover); }
-
         .p-dot { width: 8px; height: 8px; border-radius: 50%; transition: transform 0.18s, box-shadow 0.18s; }
         .p-name { font-size: 0.79rem; font-weight: 600; color: var(--text-sub); transition: color 0.18s; }
         .p-desc { font-size: 0.67rem; color: var(--text-muted); font-weight: 300; }
-
-        .p-opt input:checked + .p-label {
-          border-color: rgba(201,168,124,0.38);
-          background: rgba(201,168,124,0.055);
-          box-shadow: 0 0 0 1px rgba(201,168,124,0.14);
-        }
+        .p-opt input:checked + .p-label { border-color: rgba(201,168,124,0.38); background: rgba(201,168,124,0.055); box-shadow: 0 0 0 1px rgba(201,168,124,0.14); }
         .p-opt input:checked + .p-label .p-name { color: var(--accent); }
         .p-opt input:checked + .p-label .p-dot { transform: scale(1.5); }
 
-        .error-box {
-          display: flex; align-items: flex-start; gap: 10px;
-          background: var(--red-dim);
-          border: 1px solid rgba(224,96,96,0.18);
-          border-radius: 11px; padding: 0.82rem 1rem;
-          animation: shake 0.32s ease;
-        }
-
+        .error-box { display: flex; align-items: flex-start; gap: 10px; background: var(--red-dim); border: 1px solid rgba(224,96,96,0.18); border-radius: 11px; padding: 0.82rem 1rem; animation: shake 0.32s ease; }
         @keyframes shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-5px)} 75%{transform:translateX(4px)} }
-
         .error-icon { font-size: 0.95rem; line-height: 1.5; flex-shrink: 0; }
         .error-text { font-size: 0.82rem; color: #f0a0a0; line-height: 1.5; }
         .error-text strong { display: block; color: var(--red); font-weight: 600; margin-bottom: 2px; font-size: 0.84rem; }
 
-        .send-btn {
-          position: relative; width: 100%;
-          padding: 0.92rem 1.5rem;
-          border: none; border-radius: 12px; cursor: pointer;
-          font-family: 'Epilogue', sans-serif;
-          font-weight: 600; font-size: 0.92rem; letter-spacing: 0.01em;
-          overflow: hidden;
-          transition: transform 0.2s, box-shadow 0.2s, opacity 0.2s;
-          background: linear-gradient(135deg, #c9a87c 0%, #a8804a 100%);
-          color: #0d0d10;
-          box-shadow: 0 4px 22px rgba(201,168,124,0.26), 0 1px 0 rgba(255,255,255,0.12) inset;
-        }
-
-        .send-btn:hover:not(:disabled) {
-          transform: translateY(-1.5px);
-          box-shadow: 0 8px 30px rgba(201,168,124,0.36), 0 1px 0 rgba(255,255,255,0.12) inset;
-        }
-
+        .send-btn { position: relative; width: 100%; padding: 0.92rem 1.5rem; border: none; border-radius: 12px; cursor: pointer; font-family: 'Epilogue', sans-serif; font-weight: 600; font-size: 0.92rem; letter-spacing: 0.01em; overflow: hidden; transition: transform 0.2s, box-shadow 0.2s, opacity 0.2s; background: linear-gradient(135deg, #c9a87c 0%, #a8804a 100%); color: #0d0d10; box-shadow: 0 4px 22px rgba(201,168,124,0.26), 0 1px 0 rgba(255,255,255,0.12) inset; }
+        .send-btn:hover:not(:disabled) { transform: translateY(-1.5px); box-shadow: 0 8px 30px rgba(201,168,124,0.36), 0 1px 0 rgba(255,255,255,0.12) inset; }
         .send-btn:active:not(:disabled) { transform: translateY(0px); }
         .send-btn:disabled { opacity: 0.32; cursor: not-allowed; transform: none; box-shadow: none; }
-
         .send-btn.loading { color: transparent; }
-        .send-btn.loading::after {
-          content: '';
-          position: absolute; width: 17px; height: 17px;
-          top: 50%; left: 50%; margin: -8.5px 0 0 -8.5px;
-          border: 2px solid rgba(0,0,0,0.25);
-          border-top-color: #0d0d10;
-          border-radius: 50%;
-          animation: spin 0.65s linear infinite;
-        }
-
+        .send-btn.loading::after { content: ''; position: absolute; width: 17px; height: 17px; top: 50%; left: 50%; margin: -8.5px 0 0 -8.5px; border: 2px solid rgba(0,0,0,0.25); border-top-color: #0d0d10; border-radius: 50%; animation: spin 0.65s linear infinite; }
         @keyframes spin { to { transform: rotate(360deg); } }
 
         .foot { text-align: center; font-size: 0.7rem; color: var(--text-muted); line-height: 1.5; }
 
-        .success-card {
-          background: var(--surface);
-          border: 1px solid var(--border);
-          border-radius: 22px;
-          padding: 4rem 2rem; text-align: center;
-          animation: rise 0.65s cubic-bezier(.22,1,.36,1) forwards;
-          box-shadow: 0 40px 90px rgba(0,0,0,0.4);
-        }
-
-        .s-ring {
-          width: 68px; height: 68px; border-radius: 50%;
-          background: rgba(92,201,140,0.09);
-          border: 1px solid rgba(92,201,140,0.22);
-          display: flex; align-items: center; justify-content: center;
-          margin: 0 auto 1.6rem; font-size: 1.65rem;
-        }
-
-        .success-card h2 {
-          font-family: 'Playfair Display', serif;
-          font-size: 1.65rem; font-weight: 700;
-          color: var(--text); margin-bottom: 0.55rem; letter-spacing: -0.02em;
-        }
-
+        .success-card { background: var(--surface); border: 1px solid var(--border); border-radius: 22px; padding: 4rem 2rem; text-align: center; animation: rise 0.65s cubic-bezier(.22,1,.36,1) forwards; box-shadow: 0 40px 90px rgba(0,0,0,0.4); }
+        .s-ring { width: 68px; height: 68px; border-radius: 50%; background: rgba(92,201,140,0.09); border: 1px solid rgba(92,201,140,0.22); display: flex; align-items: center; justify-content: center; margin: 0 auto 1.6rem; font-size: 1.65rem; }
+        .success-card h2 { font-family: 'Playfair Display', serif; font-size: 1.65rem; font-weight: 700; color: var(--text); margin-bottom: 0.55rem; letter-spacing: -0.02em; }
         .success-card p { color: var(--text-sub); font-size: 0.88rem; font-weight: 300; line-height: 1.7; }
         .success-card p strong { color: var(--accent); font-weight: 600; font-style: italic; }
       `}</style>
